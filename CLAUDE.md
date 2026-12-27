@@ -11,6 +11,7 @@ Turns a Netgear router's 2.4 GHz radio on and off from macOS. Built for the Nigh
 - `router_controller` (bash): calls `venv/bin/python` directly. Never `source venv/bin/activate`: activate hardcodes the creation path and breaks when the folder moves.
 
 ## Router facts that shape the code
+- **Reach it by LAN IP, not `routerlogin.net`.** Through a VPN's DNS that name resolves to Netgear's public site. With the default `router_url`, the controller swaps in the DHCP router IP (`ipconfig getoption <en*> router`) when that IP serves a Netgear page; a custom `router_url` is used as-is. The VPN check asks whether the route to the router goes through a tunnel interface, not whether any VPN is up (`scutil --nc` never saw NordVPN).
 - **One admin session at a time.** A browser login ends the HTTP session. It can also void an Apply that's in flight. Hence the HTTP re-login, the single Apply retry, and the menu bar app's one-call-at-a-time guard.
 - **The Advanced Wireless form's JS builds about 84 POST fields**, so don't hand-build that POST. Injecting the HTTP `jwt_local` cookie into Chrome doesn't authenticate.
 - **Login** is a POST to `/apply.cgi?%20timestamp=<ts>` with `submit_flag=admin_login` and `password = base64(rand + base64(pw) + rand)`.

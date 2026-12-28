@@ -44,6 +44,9 @@ class RouterHTTP:
         ts = re.search(r'timestamp=(\d+)', page) or re.search(r'var ts\s*=\s*"(\d+)"', page)
         result = self._open("/apply.cgi?%20timestamp=" + (ts.group(1) if ts else ""), {
             "submit_flag": "admin_login", "username": self.username, "password": self._encode_password()})
+        if self._is_login_page(self._open("/WLG_adv.htm")) and result.strip().startswith("3"):
+            # Another device holds the admin session; take over, as the UI's multi_login "Yes" does.
+            self._open("/change_user.html")
         if self._is_login_page(self._open("/WLG_adv.htm")):
             raise RuntimeError(f"Router login rejected (code {result.strip()[:8]!r}: 3=another admin session, 5=bad credentials)")
 

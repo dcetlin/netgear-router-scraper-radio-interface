@@ -1,7 +1,9 @@
 """Network connectivity verification for router controller"""
 
+import ssl
 import subprocess
-from typing import TYPE_CHECKING
+import urllib.request
+from typing import TYPE_CHECKING, Optional
 
 if TYPE_CHECKING:
     from .logger import Logger
@@ -14,8 +16,56 @@ class NetworkChecker:
         self.logger = logger
         self.target_network = target_network
     
+    @staticmethod
+    def _en_interfaces() -> list:
+        out = subprocess.run(['ifconfig', '-l'], capture_output=True, text=True).stdout.split()
+        return [i for i in out if i.startswith('en')]
+
+    def lan_router_ip(self) -> Optional[str]:
+        """The router address the home network itself handed this Mac (DHCP), on any
+        Wi-Fi or Ethernet port. A VPN changes DNS and the default route, never this."""
+        for iface in self._en_interfaces():
+            ip = subprocess.run(['ipconfig', 'getoption', iface, 'router'],
+                                capture_output=True, text=True).stdout.strip()
+            if ip:
+                self.logger.debug(f"LAN router on {iface}: {ip}")
+                return ip
+        return None
+
+    def is_netgear(self, ip: str) -> bool:
+        """True when https://<ip>/ serves a Netgear admin page (the router may sit behind another one)."""
+        ctx = ssl.create_default_context()
+        ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE  # self-signed cert
+        try:
+            with urllib.request.urlopen(f"https://{ip}/", timeout=4, context=ctx) as r:
+                return 'netgear' in r.read(20000).decode(errors='ignore').lower()
+        except Exception as e:
+            self.logger.debug(f"{ip} is not answering as a Netgear: {e}")
+            return False
+
+    def route_interface(self, ip: str) -> Optional[str]:
+        out = subprocess.run(['route', '-n', 'get', ip], capture_output=True, text=True).stdout
+        for line in out.splitlines():
+            if line.strip().startswith('interface:'):
+                return line.split(':', 1)[1].strip()
+        return None
+
+    def is_router_behind_vpn(self, router_ip: Optional[str]) -> bool:
+        """A VPN only matters if it captures traffic to the router itself. Many VPNs
+        (NordVPN with LAN access on) leave the home network alone, so check the route
+        to the router rather than whether some VPN is up."""
+        if router_ip is None:
+            return self.is_vpn_connected()
+        iface = self.route_interface(router_ip) or ''
+        if iface.startswith(('utun', 'ipsec', 'ppp', 'tun', 'tap')):
+            self.logger.warning(f"Traffic to the router ({router_ip}) goes through VPN interface {iface} "
+                                "- allow local network access in the VPN, or disconnect it")
+            return True
+        self.logger.debug(f"Router {router_ip} reached directly via {iface or 'unknown'}")
+        return False
+
     def is_vpn_connected(self) -> bool:
-        """Check if VPN is currently connected"""
+        """Check if VPN is currently connected (fallback when the router address is unknown)"""
         try:
             result = subprocess.run([
                 'scutil', '--nc', 'list'

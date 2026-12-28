@@ -18,7 +18,7 @@ open "/Applications/Router Radio.app"
 **Before you start, you need:**
 - Google Chrome installed.
 - The Mac on the router's network, by Ethernet or its Wi-Fi.
-- Any VPN turned off.
+- A VPN only if it leaves the home network alone (NordVPN does; elsewhere look for "allow local network" or "LAN access").
 
 **When you're asked:**
 - The router admin login is stored in the macOS Keychain under `router_admin`. It is never written to disk in the repo.
@@ -60,14 +60,14 @@ To make it start at login: **System Settings → General → Login Items → +**
 | `SUCCESS` | changed, and the router confirmed it |
 | `ALREADY_ON` / `ALREADY_OFF` | nothing to do |
 | `NOT_CONNECTED_TO_ROUTER` | this Mac isn't on the router's network |
-| `VPN_CONNECTED` | turn off the VPN and try again |
+| `VPN_CONNECTED` | the VPN captures traffic to the router: allow local network access in it, or turn it off |
 | `UNEXPECTED_FAILURE` | see `~/.router_controller.log`; rerun with `--debug` |
 
 Settings are optional. Copy `config.example.yaml` to `~/.router_controller_config.yaml` to change any default.
 
 ## How it works
 
-1. **Checks the network.** It stops if a VPN is on, or if the Mac isn't on the router's Wi-Fi or any wired connection.
+1. **Checks the network.** It finds the router at the address the home network gave the Mac, not by looking up `routerlogin.net`: a VPN's DNS sends that name to Netgear's public site. It stops if traffic to the router goes through a VPN, or if the Mac isn't on the router's Wi-Fi or any wired connection.
 2. **Reads the state over plain HTTP:** it logs in with the router's own form and reads the saved 2.4 GHz setting from `WLG_adv.htm`. No browser, about 2s. This is all `status` does.
 3. **Changes it in headless Chrome:** if the radio isn't already in the requested state, it ticks "Enable Wireless Router Radio" on the real Advanced Wireless page and clicks Apply. A browser is needed because that page's JavaScript builds the 80-odd fields the router expects.
 4. **Confirms over HTTP.** It reports `SUCCESS` only once the router reports the new state.

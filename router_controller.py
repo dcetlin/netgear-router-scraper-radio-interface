@@ -7,7 +7,9 @@ JavaScript assembles the 80-odd fields the router expects. Every change is
 confirmed by re-reading the saved state from the router.
 """
 
+import ipaddress
 import time
+import urllib.parse
 from datetime import datetime
 from typing import Optional, Tuple
 
@@ -26,6 +28,7 @@ from utils import send_notification, format_status_output
 
 WIRELESS_PAGE = "WLG_adv.htm"   # Advanced > Advanced Setup > Wireless Settings
 RADIO_CHECKBOX = "enable_ap"    # "Enable Wireless Router Radio" for 2.4 GHz
+NETGEAR_HOSTNAMES = {"routerlogin.net", "www.routerlogin.net", "routerlogin.com", "www.routerlogin.com"}
 CONFIRM_TIMEOUT = 15            # seconds to wait for the router to report the new state
 ATTEMPTS = 2                    # a competing admin login can void an Apply; try once more
 
@@ -41,6 +44,28 @@ class RouterController:
         self.webdriver_manager = WebDriverManager(self.logger, self.config.headless, self.config.debug_mode)
         self.driver: Optional[webdriver.Chrome] = None
         self._http: Optional[RouterHTTP] = None
+        self._router_ip: Optional[str] = None
+        self._use_lan_address()
+
+    def _use_lan_address(self) -> None:
+        """routerlogin.net only reaches the router when the router answers DNS. A VPN's DNS
+        sends it to Netgear's public site instead. So when the config uses that name, talk
+        to the router at the address the home network gave this Mac. A custom router_url
+        (an IP or another host) is left as configured."""
+        host = urllib.parse.urlsplit(self.config.router_url).hostname or ''
+        try:
+            self._router_ip = str(ipaddress.ip_address(host))
+            return
+        except ValueError:
+            pass
+        if host not in NETGEAR_HOSTNAMES:
+            return
+        ip = self.network_checker.lan_router_ip()
+        if ip and self.network_checker.is_netgear(ip):
+            parts = urllib.parse.urlsplit(self.config.router_url)
+            self.config.router_url = urllib.parse.urlunsplit(parts._replace(netloc=ip))
+            self._router_ip = ip
+            self.logger.debug(f"Using router at {ip} instead of {host}")
 
     def __enter__(self):
         return self
@@ -53,7 +78,7 @@ class RouterController:
 
     def _ensure_network_connection(self) -> Tuple[bool, str]:
         """Verify network connectivity and VPN status"""
-        if self.network_checker.is_vpn_connected():
+        if self.network_checker.is_router_behind_vpn(self._router_ip):
             return False, "VPN_CONNECTED"
         if not self.network_checker.is_connected_to_target_network():
             self.logger.error("Not connected to target network")
